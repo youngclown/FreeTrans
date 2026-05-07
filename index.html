@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FreeTrans</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --line: #d8dde6;
+      --text: #1f2937;
+      --muted: #697386;
+      --accent: #0f766e;
+      --bg: #f5f7fb;
+      --panel: #ffffff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Malgun Gothic", "Segoe UI", sans-serif;
+      color: var(--text);
+      background: var(--bg);
+    }
+    main {
+      height: 100vh;
+      display: grid;
+      grid-template-rows: auto auto 1fr auto auto;
+      gap: 10px;
+      padding: 14px;
+    }
+    .toolbar, .statusbar, .actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .options {
+      display: grid;
+      grid-template-columns: auto minmax(180px, 1fr) auto 140px;
+      gap: 8px;
+      align-items: center;
+    }
+    label {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    input[type="text"], select {
+      height: 34px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 0 10px;
+      background: white;
+      font: inherit;
+    }
+    button {
+      height: 34px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 0 12px;
+      background: white;
+      font: inherit;
+      cursor: pointer;
+    }
+    button.primary {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: white;
+    }
+    button:disabled {
+      opacity: .6;
+      cursor: default;
+    }
+    .panes {
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .pane {
+      min-width: 0;
+      min-height: 0;
+      display: grid;
+      grid-template-rows: auto 1fr;
+      gap: 6px;
+    }
+    textarea {
+      width: 100%;
+      height: 100%;
+      resize: none;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px;
+      background: var(--panel);
+      font: 15px/1.6 "Malgun Gothic", "Segoe UI", sans-serif;
+    }
+    .statusbar {
+      justify-content: space-between;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .path {
+      min-height: 18px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    @media (max-width: 760px) {
+      main { height: auto; min-height: 100vh; }
+      .panes { grid-template-columns: 1fr; }
+      textarea { min-height: 260px; }
+      .options { grid-template-columns: 1fr; }
+      .statusbar { align-items: stretch; flex-direction: column; }
+      .actions { justify-content: flex-end; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="toolbar">
+      <input id="fileInput" type="file" accept=".txt,text/plain" hidden>
+      <button id="pickFile" type="button">TXT 선택</button>
+      <button id="clearText" type="button">본문 비우기</button>
+    </div>
+
+    <div class="options">
+      <label for="title">제목</label>
+      <input id="title" type="text" autocomplete="off">
+      <label for="language">원문 언어</label>
+      <select id="language">
+        <option value="auto">자동 감지</option>
+        <option value="en">영어</option>
+        <option value="zh">중국어</option>
+        <option value="ja">일본어</option>
+      </select>
+    </div>
+
+    <div class="panes">
+      <section class="pane">
+        <label for="source">원문</label>
+        <textarea id="source" spellcheck="false"></textarea>
+      </section>
+      <section class="pane">
+        <label for="result">한국어 번역</label>
+        <textarea id="result" spellcheck="false" readonly></textarea>
+      </section>
+    </div>
+
+    <div class="statusbar">
+      <div id="status">대기 중</div>
+      <div class="actions">
+        <button id="translateOnly" type="button">번역만</button>
+        <button id="translateAndSave" class="primary" type="button">번역하고 TXT 저장</button>
+      </div>
+    </div>
+    <div id="savedPath" class="path"></div>
+  </main>
+
+  <script>
+    const fileInput = document.getElementById("fileInput");
+    const pickFile = document.getElementById("pickFile");
+    const clearText = document.getElementById("clearText");
+    const title = document.getElementById("title");
+    const language = document.getElementById("language");
+    const source = document.getElementById("source");
+    const result = document.getElementById("result");
+    const statusText = document.getElementById("status");
+    const savedPath = document.getElementById("savedPath");
+    const translateOnly = document.getElementById("translateOnly");
+    const translateAndSave = document.getElementById("translateAndSave");
+
+    function guessTitle(text) {
+      const line = text.split(/\r?\n/).map(v => v.trim()).find(Boolean);
+      return (line || "translated").slice(0, 80);
+    }
+
+    function setBusy(isBusy) {
+      translateOnly.disabled = isBusy;
+      translateAndSave.disabled = isBusy;
+    }
+
+    async function runTranslation(save) {
+      const text = source.value.trim();
+      if (!text) {
+        alert("번역할 내용을 입력하거나 TXT 파일을 선택하세요.");
+        return;
+      }
+
+      setBusy(true);
+      statusText.textContent = save ? "번역 및 저장 중" : "번역 중";
+      savedPath.textContent = "";
+      result.value = "";
+
+      try {
+        const response = await fetch("/translate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text,
+            title: title.value.trim() || guessTitle(text),
+            language: language.value,
+            save
+          })
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || "번역 실패");
+        result.value = payload.translated;
+
+        if (save) {
+          statusText.textContent = `저장 완료: ${payload.filename}`;
+          savedPath.textContent = payload.path;
+        } else {
+          statusText.textContent = "번역 완료";
+        }
+      } catch (error) {
+        statusText.textContent = "실패";
+        alert(error.message);
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    pickFile.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files[0];
+      if (!file) return;
+      source.value = await file.text();
+      result.value = "";
+      savedPath.textContent = "";
+      title.value = file.name.replace(/\.[^.]+$/, "");
+      statusText.textContent = `파일 불러옴: ${file.name}`;
+    });
+
+    source.addEventListener("input", () => {
+      if (!title.value.trim()) title.value = guessTitle(source.value);
+    });
+
+    clearText.addEventListener("click", () => {
+      source.value = "";
+      result.value = "";
+      title.value = "";
+      savedPath.textContent = "";
+      statusText.textContent = "대기 중";
+    });
+
+    translateOnly.addEventListener("click", () => runTranslation(false));
+    translateAndSave.addEventListener("click", () => runTranslation(true));
+  </script>
+</body>
+</html>

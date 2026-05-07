@@ -1,0 +1,10 @@
+{
+  "output_dir": "translated",
+  "chunk_chars": 1800,
+  "request_timeout_seconds": 30,
+  "naturalize_korean": true,
+  "providers": [
+    "google",
+    "mymemory"
+  ]
+}
